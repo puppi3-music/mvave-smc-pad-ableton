@@ -468,7 +468,7 @@ Everything the pad script maps lives in this one file. `-1` means unassigned.
 | Constant | Controls |
 |---|---|
 | `CLIPNOTEMAP` | The 4 × 4 grid of pad notes, row by row from the top. Change these to match what your pads send. |
-| `TSB_X`, `TSB_Y` | Session box width and height. Must match `CLIPNOTEMAP`'s size. Keep them equal: see DEVELOPMENT.md, "Known rough edges". |
+| `TSB_X`, `TSB_Y` | Session box width and height. Must match `CLIPNOTEMAP`'s size (`TSB_X` columns, `TSB_Y` rows, at most 8 each). |
 | `PAD_LED_OFFSET` | A pad lights at its note plus this (32, so notes 1–16 light LEDs 33–48). Must match the preset. `MIXER_LED_OFFSET`, `KEYS_LEDS`, `SETTINGS_LEDS` and the `CHORDS_*_LEDS` do the same for the mixer and the keyboards' layouts. |
 | `PLAY`, `STOP`, `REC` | Transport button notes (17, 18, 19). `STOP` is handled by the script, so it can double as the device-navigation modifier, and stops Live on release. |
 | `TRACKLEFT`, `TRACKRIGHT` | Arrow button notes (20, 21): previous / next track, or previous / next device while `STOP` is held (`DeviceNav.py`). |

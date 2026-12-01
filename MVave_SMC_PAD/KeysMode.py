@@ -21,6 +21,21 @@ from .MIDI_Map import *
 OCTAVE_DOWN, OCTAVE_UP, SCALE_PREV, SCALE_NEXT = 12, 13, 14, 15
 
 
+def modes_to_repaint(preset, keys, chords):
+    """The keyboards refresh_state repaints for the preset now up (from 0):
+    only the one shown, as each is 32 LED messages (HARDWARE.md 3.5) and a
+    hidden one's are not kept (3.6). Both while the preset is not known."""
+    if preset is None:
+        modes = (keys, chords)
+    elif preset == KEYS_PRESET:
+        modes = (keys,)
+    elif preset == CHORDS_PRESET:
+        modes = (chords,)
+    else:
+        modes = ()
+    return tuple(mode for mode in modes if mode is not None)
+
+
 class KeysMode(object):
 
     def __init__(self, surface, note_map, chords=False):
@@ -38,7 +53,10 @@ class KeysMode(object):
         self._song_listeners = []
         self._leds = {}
         self._root = KEYS_ROOT_NOTE
+        # The octave asked for; _effective_octave() is the one played, lower
+        # while the root leaves no room for it (it comes back when it can).
         self._octave = CHORDS_OCTAVE if chords else KEYS_OCTAVE
+        self._shown_octave = None   # the effective octave last translated
         self._chromatic = KEYS_CHROMATIC and not chords
         self._flash = None      # the scale pad flickering, if any
         self._flash_phase = 0   # even: white, odd: green
@@ -155,7 +173,9 @@ class KeysMode(object):
             self._write_live(root=index)
         elif index in (OCTAVE_DOWN, OCTAVE_UP):
             delta = -1 if index == OCTAVE_DOWN else 1
-            self._octave = max(KEYS_OCTAVE_MIN, min(KEYS_OCTAVE_MAX, self._octave + delta))
+            # From the octave being played, so a press always moves it.
+            self._octave = max(KEYS_OCTAVE_MIN,
+                               min(self._octave_max(), self._effective_octave() + delta))
         else:
             current = scale_index(self._scale_name, self._intervals)
             if current < 0:
@@ -193,16 +213,33 @@ class KeysMode(object):
         except Exception:
             self._surface._log_exception('keys: flash')
 
+    def _octave_max(self):
+        # The highest octave whose bottom-left pad is still a MIDI note. A
+        # fixed KEYS_OCTAVE_MAX let root G# to B reach an octave where all 16
+        # pads were past 127: dark, silent, and the octave-down pad the only
+        # sign anything was there.
+        return max(KEYS_OCTAVE_MIN, min(KEYS_OCTAVE_MAX, (127 - self._root) // 12 - 2))
+
+    def _effective_octave(self):
+        return min(self._octave, self._octave_max())
+
     def _note(self, index):
+        octave = self._effective_octave()
         if self._chords:
-            return chord_note(index, self._root, self._octave, self._intervals)
-        return pad_note(index, self._root, self._octave, self._intervals, self._chromatic)
+            return chord_note(index, self._root, octave, self._intervals)
+        return pad_note(index, self._root, octave, self._intervals, self._chromatic)
 
     def describe(self):
         low, high = self._note(0), self._note(15)
         span = ''
         if low is not None and high is not None:
             span = ', %s to %s' % (note_name(low), note_name(high))
+        if self._effective_octave() < self._octave:
+            span += ' (octave held down for this key)'
+        playing = sum(1 for index in range(16) if self._note(index) is not None)
+        if playing < 16:
+            # At the top octave the upper pads are past MIDI 127, dark and silent.
+            span += ', %d of 16 pads play' % playing
         if self._chords:
             return 'SMC-PAD chords: %s %s%s' % (NOTE_NAMES[self._root], self._scale_name, span)
         layout = 'chromatic' if self._chromatic else 'in key'
@@ -212,6 +249,13 @@ class KeysMode(object):
     # ------------------------------------------------------------ translation
 
     def _translate(self):
+        # A root moved up (on the pads or in Live) can leave the octave past
+        # its ceiling: play lower rather than go silent, but keep the octave
+        # asked for, so moving the root back down returns to it.
+        octave = self._effective_octave()
+        dropped = self._shown_octave is not None and octave < self._shown_octave \
+            and octave < self._octave
+        self._shown_octave = octave
         for index, button in enumerate(self._keys):
             if button is None:
                 continue
@@ -229,6 +273,8 @@ class KeysMode(object):
         self._surface.request_rebuild_midi_map()
         self._push_to_knobs()
         self.repaint(force=False)
+        if dropped:
+            self._surface.show_message(self.describe())
 
     def targets(self):
         """The note each pad plays (preset 4: each chord's root), PAD1 first;
@@ -270,10 +316,11 @@ class KeysMode(object):
                 return KEYS_SETTINGS_CHROMATIC if self._chromatic else KEYS_SETTINGS_ROOT
             return KEYS_SETTINGS_BLACK if index in BLACK_KEYS else KEYS_SETTINGS_WHITE
         # Each octave pad shows the octave it moves to.
+        octave = self._effective_octave()
         if index == OCTAVE_DOWN:
-            return self._octave_colour(self._octave - 1) if self._octave > KEYS_OCTAVE_MIN else 0
+            return self._octave_colour(octave - 1) if octave > KEYS_OCTAVE_MIN else 0
         if index == OCTAVE_UP:
-            return self._octave_colour(self._octave + 1) if self._octave < KEYS_OCTAVE_MAX else 0
+            return self._octave_colour(octave + 1) if octave < self._octave_max() else 0
         if index == self._flash and self._flash_phase % 2 == 0:
             return KEYS_SCALE_FLASH
         return KEYS_SETTINGS_SCALE

@@ -283,10 +283,6 @@ adds it itself on Live 12.4 (`Track.insert_device`).
   (CC 1, CC 7) are the mod wheel and channel volume. That's harmless while the
   port belongs to a Control Surface, but a hazard if you ever hand the port back
   to Live's MIDI mapping.
-- **Two latent bugs inherited from the template**: a `_do_uncombine()` guard
-  that can never fire, and `TSB_X`/`TSB_Y` swapped in two places. Harmless with
-  a square grid; both would bite anyone adapting this
-  ([DEVELOPMENT.md](docs/DEVELOPMENT.md#known-rough-edges)).
 - **The probe's launcher, `run_probe.bat`, is Windows-only.** On macOS and Linux
   you run the probe with Python directly ([PROBE.md](docs/PROBE.md#setup)).
 

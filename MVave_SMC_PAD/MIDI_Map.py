@@ -1,7 +1,7 @@
 # Revision of these scripts, for bug reports: the install is "copy a
 # folder", so a downloaded copy carries no commit and nothing else here
 # names a version. Quote this line.
-SCRIPT_REVISION = '2026-10-21a'
+SCRIPT_REVISION = '2026-12-01c'
 
 # Avoid using tabs for indentation, use spaces.
 # Don't use floats, they might break things.
@@ -152,7 +152,7 @@ NEW_CLIP_BARS = 1
 # moved off the note, velocity 0 is dark again. So the preset gives every grid
 # pad LED number = note + PAD_LED_OFFSET (33-48), and the script lights that
 # number instead of the note. 0 restores LED-on-the-note.
-# 33-48 stays clear of the sequencer's 101-121, so neither preset lights the
+# 33-48 stays clear of the sequencer's 69-84, so neither preset lights the
 # other's pads.
 PAD_LED_OFFSET = 32
 
@@ -261,8 +261,8 @@ KEYS_CHANNEL = 1
 KEYS_ROOT_NOTE = 0          # C; used until Live's scale is read
 KEYS_SCALE = 'Major'
 KEYS_OCTAVE = 3             # bottom-left pad's octave in Live's naming (C3 = 60)
-KEYS_OCTAVE_MIN = -1         # C-1 = MIDI 12
-KEYS_OCTAVE_MAX = 8
+KEYS_OCTAVE_MIN = -2         # C-2 = MIDI 0, the bottom of the range
+KEYS_OCTAVE_MAX = 8          # 7 for roots G#-B, so the bottom-left pad stays <= 127
 KEYS_CHROMATIC = False      # start in the chromatic layout instead of in key
 KEYS_FOLLOW_LIVE_SCALE = True   # read and write Live 12's song scale
 KEYS_ROOT = 21              # bright blue: the root note, in every octave
@@ -275,13 +275,13 @@ KEYS_SETTINGS_CHROMATIC = 8 # cold white-blue: the selected root, chromatic
 KEYS_SETTINGS_WHITE = 40    # white: the other natural notes
 KEYS_SETTINGS_BLACK = 24    # light purple: the other sharps
 # Each octave pad lights in the colour of the octave it moves to, from a
-# cold-to-hot ladder from KEYS_OCTAVE_MIN up: purple, blue, light blue,
+# cold-to-hot ladder from KEYS_OCTAVE_MIN up: violet, purple, blue, light blue,
 # turquoise, yellow (octave 3, the default), orange, red-pink, pink, light
 # pink, white. At octave 3, down is turquoise and up is orange. The
 # palette has no ramp to compute (HARDWARE.md 3.2), so it is a list. Green is
 # skipped: it is the scale pads' colour. Each pad goes dark at its end of the
 # range. An octave past the end of the list takes the nearest end's colour.
-KEYS_OCTAVE_COLOURS = (24, 21, 7, 6, 4, 15, 14, 12, 11, 13)
+KEYS_OCTAVE_COLOURS = (26, 24, 21, 7, 6, 4, 15, 14, 12, 11, 13)
 KEYS_SETTINGS_SCALE = 5     # green
 # Stepping through the scales, the scale pad you pressed flickers white
 # KEYS_SCALE_FLASH_TIMES times when it lands back on Major, the top of the
@@ -324,6 +324,7 @@ CHORDS_NOTES = tuple(range(65, 81))
 CHORDS_LEDS = tuple(range(101, 117))
 CHORDS_SETTINGS_NOTES = tuple(range(38, 49)) + tuple(range(81, 85)) + (122,)
 CHORDS_SETTINGS_LEDS = tuple(range(22, 33)) + tuple(range(65, 69)) + (123,)
+KEYS_PRESET = 2             # preset 3, counted from 0
 CHORDS_PRESET = 3           # preset 4, counted from 0 as the controller does
 CHORDS_OCTAVE = 3           # bottom-left chord's root octave, like KEYS_OCTAVE
 KEYS_SETTINGS_CHORDS = 56   # pink: the selected root on preset 4's page
@@ -465,14 +466,14 @@ TRACKSENDC = (-1,  # Track 1 Send C
               -1,  # Track 8
               )
 
-PARAMCONTROL = (1,  # Param 1 #All 8 params must be assigned to positive values in order for param control to work
-                2,  # Param 2
-                3,  # Param 3
-                4,  # Param 4
-                5,  # Param 5
-                6,  # Param 6
-                7,  # Param 7
-                8,  # Param 8
+PARAMCONTROL = (-1,  # Param 1 -- all -1: no device CCs on this port, so
+                -1,  # Param 2    Live sends no parameter feedback to MIDIOUT3
+                -1,  # Param 3
+                -1,  # Param 4
+                -1,  # Param 5
+                -1,  # Param 6
+                -1,  # Param 7
+                -1,  # Param 8
                 )
 
 

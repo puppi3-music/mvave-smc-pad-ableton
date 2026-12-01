@@ -370,12 +370,10 @@ if None not in device_param_controls:
 This is the template's answer to the eight-controls assertion described
 [below](#2-set_parameter_controls-wants-exactly-8): rather than pad the tuple, it
 declines to call the setter at all unless all eight slots are assigned. In this
-project `DEVICEBANK` is all `-1`, so bank buttons are skipped, while
-`PARAMCONTROL` is `(1..8)`, so `set_parameter_controls` *is* called — with
-`SliderElement`s on CC 1–8 of the pad script's own port. The DAW port never sends
-CCs, so the pad script's device component is inert in practice. It is left in
-place because removing it means either setting `PARAMCONTROL` to `-1`s or editing
-template code, and it does no harm.
+project `DEVICEBANK` and `PARAMCONTROL` are both all `-1`, so neither setter is
+called and the pad script's device component has no controls. `PARAMCONTROL` was
+`(1..8)` until 2026-12-01, which mapped CC 1–8 on the pad script's own port, so
+Live sent parameter feedback CCs out of MIDIOUT3 to the controller.
 
 **`_load_pad_translations()`** would call `set_pad_translations()` — the framework
 call that tells Live "these 16 buttons are a drum rack" — but `DRUM_PADS` is all
@@ -384,8 +382,8 @@ here, not a drum rack; the two uses are mutually exclusive because a translated
 pad's note is swallowed before the session component sees it.
 
 **`disconnect()`** removes the modifier's value listener, drops the maps, calls
-`_do_uncombine()`, and chains to `ControlSurface.disconnect`. See
-[Known rough edges](#known-rough-edges) for the inherited bug in `_do_uncombine`.
+`_do_uncombine()`, and chains to `ControlSurface.disconnect`. `_do_uncombine()`
+removes the instance, unlinks its session and lays out any others again.
 
 ### `MVave_SMC_KNOBS/`
 
@@ -797,9 +795,8 @@ Current assignments:
 | everything else | −1 | built and wired to `None` |
 
 To move a control, change the number. To remove one, set it to `-1`. To resize the
-grid, change `TSB_X`/`TSB_Y` **and** `CLIPNOTEMAP` together — but read
-[Known rough edges](#known-rough-edges) first, because the current code assumes
-`TSB_X == TSB_Y`.
+grid, change `TSB_X`/`TSB_Y` **and** `CLIPNOTEMAP` together (`TSB_X` columns,
+`TSB_Y` rows; at most 8 each, the length of `SCENELAUNCH` and `TRACKSTOP`).
 
 ### 5. `schedule_message` drops a falsy parameter
 
@@ -936,32 +933,14 @@ print once.
 Things a contributor should know before being surprised by them. Several are
 inherited from the template and left alone deliberately.
 
-**`_do_uncombine()` never runs its body.**
-
-```python
-if (self in MVave_SMC_PAD._active_instances) and MVave_SMC_PAD._active_instances.remove(self):
-```
-
-`list.remove()` returns `None`, so the condition is always falsy and
-`self._session.unlink()` and `_combine_active_instances()` are never called. The
-`remove()` itself *does* happen, as a side effect of evaluating the condition, so
-`_active_instances` is still cleaned up correctly — which is why the knob script's
-lookup behaves. Inherited from the template; fixing it would change combination-mode
-teardown behaviour that nothing here exercises.
-
-**`TSB_X` and `TSB_Y` are swapped in two places.** In `_setup_session_control()`:
-
-```python
-self._scene_launch_buttons = [self._note_map[SCENELAUNCH[index]] for index in range(TSB_X)]
-self._track_stop_buttons  = [self._note_map[TRACKSTOP[index]] for index in range(TSB_Y)]
-```
-
-Scene launch buttons are one per *scene* and should be sized by `TSB_Y` (they are
-later indexed with `scene_index`, which runs to `TSB_Y`); track stop buttons are one
-per *track* and should be sized by `TSB_X`. With `TSB_X == TSB_Y == 4` and every
-constant `-1` this is harmless. Set a non-square grid and you get an `IndexError`
-during `__init__`, which kills the script. Fix both lines before resizing to a
-rectangle.
+**Fixed: `_do_uncombine()` and the `TSB_X`/`TSB_Y` swap.** The template's
+teardown guard was `if self in _active_instances and _active_instances.remove(self):`.
+`list.remove()` returns `None`, so the instance was removed but its session was
+never unlinked and the remaining instances were never laid out again. It now
+removes, unlinks and recombines (guarded, since it runs inside `disconnect()`).
+The scene launch buttons were sized by `TSB_X` and the track stop buttons by `TSB_Y`.
+Both now use the right axis, so a non-square grid (up to 8 by 8) no longer raises
+`IndexError` in `__init__`.
 
 **Unused locals and dead template code.** `is_momentary = True` is assigned and
 never read in four methods. `disconnect()` sets `self._shift_button = None`, an

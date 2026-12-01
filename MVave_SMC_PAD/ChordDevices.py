@@ -8,9 +8,14 @@
 # rest. While preset 4 is up this switches on the Chord device of every track
 # the pads reach, adding one where there is none; on any other preset it
 # switches off the ones it switched on or added, so preset 3 plays single notes.
+# A Chord it adds is renamed CHORDS_TAG: the Set keeps that name, so after a
+# save and reload, when _switched_on is empty, leaving preset 4 still finds it
+# and switches it off.
 #
 # Imports nothing from Live, so the self-test can load it like KeysLayout.
 from .MIDI_Map import CHORDS_DEVICE, CHORDS_SHIFTS
+
+CHORDS_TAG = 'Chord (SMC-PAD)'
 
 
 class ChordDevices(object):
@@ -28,6 +33,16 @@ class ChordDevices(object):
             add(self._on_selected_track)
         else:
             self._view = None
+        # Arming a track or setting its monitoring to In also reaches it with
+        # the pads, so each track is watched too, rebound when tracks change.
+        self._song = surface.song()
+        self._watched = []
+        if hasattr(self._song, 'add_tracks_listener'):
+            self._song.add_tracks_listener(self._on_tracks)
+        else:
+            self._song = None
+        self._bind_tracks()
+        self._swept = False
 
     def disconnect(self):
         if self._view is not None:
@@ -36,12 +51,47 @@ class ChordDevices(object):
             except Exception:
                 pass
             self._view = None
+        if self._song is not None:
+            try:
+                self._song.remove_tracks_listener(self._on_tracks)
+            except Exception:
+                pass
+            self._song = None
+        self._unbind_tracks()
+
+    def _bind_tracks(self):
+        self._unbind_tracks()
+        for track in getattr(self._surface.song(), 'tracks', ()):
+            for name in ('arm', 'current_monitoring_state'):
+                add = getattr(track, 'add_%s_listener' % name, None)
+                if add is None:
+                    continue
+                try:
+                    add(self._on_selected_track)
+                    self._watched.append((track, name))
+                except Exception:
+                    pass    # a track that cannot be armed has no arm listener
+
+    def _unbind_tracks(self):
+        for track, name in self._watched:
+            try:
+                getattr(track, 'remove_%s_listener' % name)(self._on_selected_track)
+            except Exception:
+                pass    # deleted since
+        self._watched = []
+
+    def _on_tracks(self):
+        self._bind_tracks()
+        self._on_selected_track()
 
     def set_active(self, active):
         """Preset 4 up (True) or not."""
         active = bool(active)
-        if active != self._active:
+        # The first call off preset 4 also sweeps: tagged Chords from a
+        # reloaded Set are on but in no list.
+        if active != self._active or not (active or self._swept):
             self._active = active
+            self._swept = True
             self.sync()
 
     def _on_selected_track(self):
@@ -65,6 +115,7 @@ class ChordDevices(object):
                 except Exception:
                     pass    # deleted since: nothing to switch off
             self._switched_on = []
+            self._switch_off_tagged()
             return
         if not CHORDS_DEVICE:
             return
@@ -82,6 +133,18 @@ class ChordDevices(object):
                     self._switched_on.append(device)
         except Exception:
             self._surface._log_exception('chords: Chord device')
+
+    def _switch_off_tagged(self):
+        try:
+            for track in getattr(self._surface.song(), 'tracks', ()):
+                for device in getattr(track, 'devices', ()):
+                    if getattr(device, 'name', None) != CHORDS_TAG:
+                        continue
+                    switch = _device_on(device)
+                    if switch is not None and switch.value != switch.min:
+                        switch.value = switch.min
+        except Exception:
+            self._surface._log_exception('chords: switch off tagged Chord')
 
     def _playing_tracks(self):
         # The tracks a pad reaches: MIDI tracks armed, or monitoring In (0).
@@ -106,6 +169,10 @@ class ChordDevices(object):
             return None
         device = _chord_device(track)
         if device is not None:
+            try:
+                device.name = CHORDS_TAG   # found again after a reload
+            except Exception:
+                pass
             self._set_up(device)
         return device
 

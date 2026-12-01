@@ -19,7 +19,7 @@ from .SpecialSessionComponent import SpecialSessionComponent
 from .SpecialZoomingComponent import SpecialZoomingComponent
 from .SpecialViewControllerComponent import DetailViewControllerComponent
 from .DeviceNav import device_list, step, track_list
-from .KeysMode import KeysMode
+from .KeysMode import KeysMode, modes_to_repaint
 from .ChordDevices import ChordDevices
 from .StartupIntro import StartupIntro
 from .MIDI_Map import *
@@ -174,9 +174,16 @@ class MVave_SMC_PAD(ControlSurface):
             MVave_SMC_PAD._combine_active_instances()
 
     def _do_uncombine(self):
-        if (self in MVave_SMC_PAD._active_instances) and MVave_SMC_PAD._active_instances.remove(self):
-            self._session.unlink()
-            MVave_SMC_PAD._combine_active_instances()
+        # list.remove() returns None, so the template's
+        # `if self in list and list.remove(self):` removed the instance but
+        # never unlinked its session or re-laid out the others.
+        if self in MVave_SMC_PAD._active_instances:
+            MVave_SMC_PAD._active_instances.remove(self)
+            try:
+                self._session.unlink()
+                MVave_SMC_PAD._combine_active_instances()
+            except Exception:
+                self._log_exception('uncombine')
 
     def _activate_combination_mode(self, track_offset, scene_offset):
         if TRACK_OFFSET != -1:
@@ -192,8 +199,9 @@ class MVave_SMC_PAD(ControlSurface):
         self._session.set_track_bank_buttons(self._note_map[SESSIONRIGHT], self._note_map[SESSIONLEFT])
         self._session.set_scene_bank_buttons(self._note_map[SESSIONDOWN], self._note_map[SESSIONUP])
         self._session.set_select_buttons(self._note_map[SCENEDN], self._note_map[SCENEUP])
-        # range(tsb_x) is the horizontal count for the track selection box
-        self._scene_launch_buttons = [self._note_map[SCENELAUNCH[index]] for index in range(TSB_X)]
+        # One launch button per scene, so the box's height (TSB_X only matched
+        # because the box is square).
+        self._scene_launch_buttons = [self._note_map[SCENELAUNCH[index]] for index in range(TSB_Y)]
         # One stop button per track, so the box's width (TSB_Y only matched
         # because the box is square).
         self._track_stop_buttons = [self._note_map[TRACKSTOP[index]] for index in range(TSB_X)]
@@ -374,6 +382,9 @@ class MVave_SMC_PAD(ControlSurface):
         preset 4's Chord devices are on only while it is, and Record is
         Session Record on presets 3 and 4."""
         self._preset = preset
+        # STOP held through the switch releases on the other preset's note, so
+        # the arrows would go on moving devices: let go of it.
+        self._stop_held = self._stop_combo = False
         self._light_record()
         if self._chord_devices is None:
             return
@@ -389,7 +400,8 @@ class MVave_SMC_PAD(ControlSurface):
         # as by Live. The device shows a layout's LEDs only while it is up, so
         # the keyboard's must be resent every time, not just when they change.
         ControlSurface.refresh_state(self)
-        for mode in (self._keys_mode, self._chords_mode):
+        for mode in modes_to_repaint(self._preset, self._keys_mode,
+                                     self._chords_mode):
             if mode is not None:
                 try:
                     mode.repaint()

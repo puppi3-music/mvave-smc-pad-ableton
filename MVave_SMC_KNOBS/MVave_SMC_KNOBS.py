@@ -42,7 +42,7 @@ from functools import partial
 # Revision of these scripts, for bug reports: the install is "copy a
 # folder", so a downloaded copy carries no commit and nothing else here
 # names a version. Quote this line.
-SCRIPT_REVISION = '2026-10-20'
+SCRIPT_REVISION = '2026-12-01a'
 
 import Live
 from _Framework.ControlSurface import ControlSurface
@@ -826,14 +826,14 @@ class MVave_SMC_KNOBS(ControlSurface):
     def _on_velocity_setting(self, setting):
         if setting == self._last_velocity:
             return
+        # The one the controller starts on is passed on too, quietly: without
+        # it steps went in at 127 until VELOCITY was changed.
         first = self._last_velocity is None
         self._last_velocity = setting
-        if first:
-            return
         for script in self._instances('MVave_SMC_STEPSEQ'):
             set_velocity_setting = getattr(script, 'set_velocity_setting', None)
             if set_velocity_setting is not None:
-                set_velocity_setting(setting)
+                set_velocity_setting(setting, quiet=first)
 
     def _instances(self, name):
         # Resolved per call for the same reason as _pad_session. The

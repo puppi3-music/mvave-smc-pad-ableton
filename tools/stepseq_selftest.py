@@ -345,8 +345,9 @@ class FakeSession(object):
         self.offsets.append((track_offset, scene_offset))
 
 
-class FakeSong(object):
+class FakeSong(FakeListenable):
     def __init__(self):
+        FakeListenable.__init__(self)
         self.view = FakeView()
         self.is_playing = False
         self.tracks = [FakeTrack() for _ in range(8)]
@@ -355,9 +356,20 @@ class FakeSong(object):
 
     def start_playing(self):
         self.is_playing = True
+        self._fire('is_playing')
 
     def stop_playing(self):
         self.is_playing = False
+        self._fire('is_playing')
+
+    def add_is_playing_listener(self, cb):
+        self._add('is_playing', cb)
+
+    def remove_is_playing_listener(self, cb):
+        self._remove('is_playing', cb)
+
+    def is_playing_has_listener(self, cb):
+        return self._has('is_playing', cb)
 
 
 class FakeCInstance(object):
@@ -2254,6 +2266,18 @@ class ButtonLeds(SeqTest):
         self.button(C.BTN_PLAY)                      # stops it again
         self.assertEqual(self.btn_led(C.BTN_PLAY), C.BTN_LED_OFF)
 
+    def test_play_button_follows_the_transport_from_the_mouse(self):
+        self.song.view.select(None)
+        self.seq.sent = []
+        self.song.start_playing()                    # not from the pads
+        self.assertEqual(self.btn_led(C.BTN_PLAY), C.BTN_LED_ON)
+        self.song.stop_playing()
+        self.assertEqual(self.btn_led(C.BTN_PLAY), C.BTN_LED_OFF)
+
+    def test_disconnect_removes_the_transport_listener(self):
+        self.seq.disconnect()
+        self.assertEqual(self.song._bucket('is_playing'), [])
+
     def test_view_button_lights_in_overview(self):
         self.seq.sent = []
         self.button(C.BTN_VIEW)
@@ -2903,7 +2927,8 @@ class PresetSwitchRepaint(unittest.TestCase):
     def _velocity_calls(self):
         got = []
         seq = self.Script('seq', self.scheduled)
-        seq.set_velocity_setting = got.append
+        seq.set_velocity_setting = lambda setting, quiet=False: got.append(
+            (setting, quiet))
         self.knobs._instances = lambda name: (
             [seq] if name == 'MVave_SMC_STEPSEQ' else [])
         return got
@@ -2914,15 +2939,15 @@ class PresetSwitchRepaint(unittest.TestCase):
         del self.scheduled[:]
         for setting in (1, 1, 0):
             self.knobs.receive_midi(self._with_velocity(self.SEQUENCER, setting))
-        self.assertEqual(got, [1, 0])
+        self.assertEqual(got, [(3, True), (1, False), (0, False)])
         self.assertEqual(self.scheduled, [])        # and repaints nothing
 
-    def test_the_velocity_the_controller_starts_on_is_not_passed_on(self):
-        # Whatever it was left on, the sequencer starts at VELOCITY 4.
+    def test_the_velocity_the_controller_starts_on_is_passed_on_quietly(self):
+        # Skipped until 2026-12-01: steps went in at 127 until VELOCITY moved.
         got = self._velocity_calls()
         self.knobs.receive_midi(self._with_velocity(self.SEQUENCER, 0))
         self.knobs.receive_midi(self._with_velocity(self.SEQUENCER, 0))
-        self.assertEqual(got, [])
+        self.assertEqual(got, [(0, True)])
 
     def test_a_status_differing_outside_preset_and_bank_repaints_nothing(self):
         # Byte 22 is the VELOCITY setting (01 on 2026-10-08, 02 and 03 on
@@ -3404,6 +3429,62 @@ class Keyboard(unittest.TestCase):
         self.assertEqual(self.note_map[self.M.KEYS_NOTES[15]].identifier,
                          self.M.KEYS_NOTES[15])
 
+    def test_a_high_root_stops_an_octave_early_so_a_pad_still_plays(self):
+        self.settings(11)                       # root B
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_UP)
+        self.assertEqual(self.played()[0], 119)     # B7, not 16 dead pads
+        self.assertEqual(self.led(self.M.SETTINGS_LEDS[self.mod.OCTAVE_UP]), 0)
+
+    def test_moving_the_root_up_at_the_top_octave_steps_the_octave_down(self):
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_UP)
+        self.assertEqual(self.played()[0], 120)     # C8
+        self.song.root_note = 11                    # B, from Live
+        self.surface.run_pending()
+        self.assertEqual(self.played()[0], 119)
+
+    def test_the_root_back_down_returns_to_the_octave_asked_for(self):
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_UP)
+        self.settings(11)                           # B: held down to B7
+        self.assertEqual(self.played()[0], 119)
+        self.assertIn('octave held down', self.surface.messages[-1])
+        self.settings(0)                            # C again
+        self.assertEqual(self.played()[0], 120)     # C8, not C7
+        self.assertNotIn('octave held down', self.surface.messages[-1])
+
+    def test_a_root_from_live_that_drops_the_octave_says_so(self):
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_UP)
+        count = len(self.surface.messages)
+        self.song.root_note = 11
+        self.surface.run_pending()
+        self.assertEqual(len(self.surface.messages), count + 1)
+        self.assertIn('octave held down', self.surface.messages[-1])
+
+    def test_the_top_octave_says_how_many_pads_play(self):
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_UP)
+        self.assertIn('6 of 16 pads play', self.surface.messages[-1])
+        self.settings(self.mod.OCTAVE_DOWN)
+        self.assertIn('15 of 16 pads play', self.surface.messages[-1])
+        self.settings(self.mod.OCTAVE_DOWN)
+        self.assertNotIn('pads play', self.surface.messages[-1])
+
+    def test_the_lowest_octave_reaches_midi_0(self):
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_DOWN)
+        self.assertEqual(self.played()[0], 0)       # C-2
+        self.assertEqual(self.led(self.M.SETTINGS_LEDS[self.mod.OCTAVE_DOWN]), 0)
+
+    def test_octave_down_steps_from_the_octave_being_played(self):
+        for _ in range(20):
+            self.settings(self.mod.OCTAVE_UP)
+        self.settings(11)                           # B7 played, C8 asked for
+        self.settings(self.mod.OCTAVE_DOWN)
+        self.assertEqual(self.played()[0], 107)     # B6: one press, one octave
+
     def test_octave_pads_light_in_the_octave_colour(self):
         self.assertEqual(len(self.M.KEYS_OCTAVE_COLOURS),
                          self.M.KEYS_OCTAVE_MAX - self.M.KEYS_OCTAVE_MIN + 1)
@@ -3588,7 +3669,7 @@ class FakeChordParameter(object):
 
 class FakeChordDevice(object):
     def __init__(self, class_name='MidiChord', on=True):
-        self.class_name = class_name
+        self.class_name = self.name = class_name
         self.parameters = [FakeChordParameter('Device On', 1.0 if on else 0.0)]
         if class_name == 'MidiChord':
             # Live 12.4's names, as Log.txt listed them on 2026-10-20.
@@ -3610,6 +3691,23 @@ class FakeChordTrack(object):
         self.current_monitoring_state = 1   # Auto
         self.devices = [FakeChordDevice('InstrumentVector')]
         self.inserted = []
+        self.listeners = {'arm': [], 'current_monitoring_state': []}
+
+    def add_arm_listener(self, listener):
+        self.listeners['arm'].append(listener)
+
+    def remove_arm_listener(self, listener):
+        self.listeners['arm'].remove(listener)
+
+    def add_current_monitoring_state_listener(self, listener):
+        self.listeners['current_monitoring_state'].append(listener)
+
+    def remove_current_monitoring_state_listener(self, listener):
+        self.listeners['current_monitoring_state'].remove(listener)
+
+    def fire(self, name):
+        for listener in list(self.listeners[name]):
+            listener()
 
     def insert_device(self, name, index):
         self.inserted.append((name, index))
@@ -3722,6 +3820,99 @@ class ChordDevices(unittest.TestCase):
     def test_disconnect_removes_the_selected_track_listener(self):
         self.chords.disconnect()
         self.assertEqual(self.song.view.listeners, [])
+
+    def test_an_added_chord_is_tagged_by_name(self):
+        self.chords.set_active(True)
+        self.assertEqual(self.armed.devices[0].name, self.mod.CHORDS_TAG)
+
+    def test_a_tagged_chord_from_a_reloaded_set_is_switched_off(self):
+        # Saved on preset 4, reloaded: the Chord is on, but a fresh script
+        # never switched it on, so only its name says it is the script's.
+        self.chords.set_active(True)
+        chord = self.armed.devices[0]
+        fresh = self.mod.ChordDevices(self.surface)
+        fresh.set_active(False)
+        self.assertEqual(chord.value('Device On'), 0.0)
+
+    def test_the_users_own_chord_is_not_swept(self):
+        mine = FakeChordDevice()
+        self.armed.devices.insert(0, mine)
+        self.chords.set_active(False)
+        self.assertEqual(mine.value('Device On'), 1.0)
+
+    def test_arming_a_track_on_preset_4_adds_its_chord(self):
+        self.chords.set_active(True)
+        self.surface.hold = True
+        self.idle.arm = True
+        self.idle.fire('arm')
+        self.assertEqual(self.idle.inserted, [])    # deferred
+        self.surface.run_pending()
+        self.assertEqual(len(self.idle.inserted), 1)
+
+    def test_monitoring_in_on_preset_4_adds_its_chord(self):
+        self.chords.set_active(True)
+        self.idle.current_monitoring_state = 0
+        self.idle.fire('current_monitoring_state')
+        self.surface.run_pending()
+        self.assertEqual(len(self.idle.inserted), 1)
+
+    def test_arming_off_preset_4_adds_nothing(self):
+        self.idle.arm = True
+        self.idle.fire('arm')
+        self.surface.run_pending()
+        self.assertEqual(self.idle.inserted, [])
+
+    def test_disconnect_removes_the_track_listeners(self):
+        self.chords.disconnect()
+        self.assertEqual(self.armed.listeners,
+                         {'arm': [], 'current_monitoring_state': []})
+
+
+class RepaintOnlyTheLayoutUp(unittest.TestCase):
+    """refresh_state repaints one keyboard, not both: KeysMode.modes_to_repaint."""
+
+    def test_each_preset_repaints_its_own(self):
+        mod = _load_keys_mode()
+        pick = mod.modes_to_repaint
+        self.assertEqual(pick(mod.KEYS_PRESET, 'k', 'c'), ('k',))
+        self.assertEqual(pick(mod.CHORDS_PRESET, 'k', 'c'), ('c',))
+        self.assertEqual(pick(0, 'k', 'c'), ())
+        self.assertEqual(pick(None, 'k', 'c'), ('k', 'c'))
+        self.assertEqual(pick(None, None, 'c'), ('c',))
+
+
+class PadPresetSwitchLetsGoOfStop(unittest.TestCase):
+    """MVave_SMC_PAD.set_preset, lifted out by AST: the module itself needs
+    the whole _Framework to import."""
+
+    def _set_preset(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, 'MVave_SMC_PAD', 'MVave_SMC_PAD.py')
+        with open(path) as handle:
+            tree = ast.parse(handle.read())
+        func = next(node for node in ast.walk(tree)
+                    if isinstance(node, ast.FunctionDef) and node.name == 'set_preset')
+        namespace = {'CHORDS_PRESET': _load_launcher_map().CHORDS_PRESET}
+        exec(compile(ast.Module(body=[func], type_ignores=[]), path, 'exec'), namespace)
+        return namespace['set_preset']
+
+    def test_stop_held_through_a_switch_is_let_go(self):
+        class Pad(object):
+            _stop_held = _stop_combo = True
+            _chord_devices = None
+
+            def _light_record(self):
+                pass
+        pad = Pad()
+        self._set_preset()(pad, 2)
+        self.assertFalse(pad._stop_held)
+        self.assertFalse(pad._stop_combo)
+
+
+class NoParameterFeedbackOnThePadPort(unittest.TestCase):
+
+    def test_paramcontrol_maps_no_ccs(self):
+        self.assertEqual(tuple(_load_launcher_map().PARAMCONTROL), (-1,) * 8)
 
 
 class PresetTellsThePadScript(unittest.TestCase):
@@ -3977,6 +4168,48 @@ class PinnedClip(SeqTest):
         self.clip.dead = True
         self.seq.set_on_screen(True)
         self.assertIs(self.seq._clip, other)
+
+    def test_back_with_another_clip_selected_it_says_which_it_kept(self):
+        self.seq.set_on_screen(False)
+        self.song.view.select(FakeClip(loop_start=0.0, loop_end=4.0))
+        self.seq.messages = []
+        self.seq.set_on_screen(True)
+        self.assertTrue(any('still on' in m for m in self.seq.messages))
+
+    def test_back_with_the_same_clip_selected_it_says_nothing(self):
+        self.seq.set_on_screen(False)
+        self.seq.messages = []
+        self.seq.set_on_screen(True)
+        self.assertFalse(any('still on' in m for m in self.seq.messages))
+
+    def test_the_startup_velocity_sets_steps_without_a_message(self):
+        self.seq.messages = []
+        self.seq.set_velocity_setting(0, quiet=True)
+        self.assertEqual(self.seq._paint_velocity, C.VELOCITY_LEVELS[0])
+        self.assertEqual(self.seq.messages, [])
+
+    def test_a_preset_switch_lets_go_of_mod_and_view(self):
+        # Their releases arrive on the other preset's notes, never here.
+        self.button(C.BTN_MOD, True)
+        self.button(C.BTN_VIEW, True)
+        self.seq.set_on_screen(False)
+        self.seq.set_on_screen(True)
+        self.assertFalse(self.seq._mod)
+        self.assertFalse(self.seq._view_held)
+        self.button(C.BTN_RIGHT)                    # pages, not devices or length
+        self.assertEqual(self.song.view.selected_device, None)
+
+    def test_no_playhead_leds_while_away(self):
+        self.clip.play(0.0)
+        self.seq.set_on_screen(False)
+        self.seq.sent = []
+        self.clip.play(1.0)                         # the playhead moves on
+        self.assertEqual(self.seq.sent, [])
+        self.assertEqual(self.seq._playhead, 4)     # still tracked
+        self.seq.set_on_screen(True)
+        self.seq.refresh_state()                    # as MVave_SMC_KNOBS does
+        self.assertIn(C.COLOR_PLAYHEAD_ON if self.seq._on[4] else C.COLOR_PLAYHEAD,
+                      self.leds())
 
     def test_a_clip_deleted_while_away_does_not_wedge_the_selection(self):
         self.seq.set_on_screen(False)

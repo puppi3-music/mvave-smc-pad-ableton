@@ -362,6 +362,11 @@ class MVave_SMC_STEPSEQ(ControlSurface):
             view.add_selected_track_listener(self._on_selection_changed)
         if not view.detail_clip_has_listener(self._on_selection_changed):
             view.add_detail_clip_listener(self._on_selection_changed)
+        # With no launchable clip, play shows the transport: started from the
+        # mouse or another controller, it must still light.
+        song = self.song()
+        if not song.is_playing_has_listener(self._on_transport):
+            song.add_is_playing_listener(self._on_transport)
 
     def _detach_song_listeners(self):
         try:
@@ -372,6 +377,15 @@ class MVave_SMC_STEPSEQ(ControlSurface):
             view.remove_selected_track_listener(self._on_selection_changed)
         if view.detail_clip_has_listener(self._on_selection_changed):
             view.remove_detail_clip_listener(self._on_selection_changed)
+        song = self.song()
+        if song.is_playing_has_listener(self._on_transport):
+            song.remove_is_playing_listener(self._on_transport)
+
+    @_guarded('transport listener')
+    def _on_transport(self):
+        # Only the button LEDs; off screen they wait for refresh_state.
+        if not self._pinned:
+            self._paint_buttons()
 
     @_guarded('selection listener')
     def _on_selection_changed(self):
@@ -396,7 +410,13 @@ class MVave_SMC_STEPSEQ(ControlSurface):
         sequencer follows the selection again from the next change. A clip
         deleted while away is replaced by whatever is selected."""
         pinned = not on_screen
-        if pinned != self._pinned:
+        changed = pinned != self._pinned
+        if changed:
+            # A button held through the switch sends its release on the other
+            # preset's notes, so it never arrives here: let go of it now, or
+            # MOD (the lane picker) or VIEW (arrows move devices) sticks.
+            self._mod = False
+            self._view_held = self._view_combo = False
             # Logged on a change only, with the clip it keeps, so Log.txt
             # shows why a click in Live did or did not move the sequencer.
             self._log('preset 2 %s' % ('away, holding %s' % _clip_label(self._clip)
@@ -404,18 +424,29 @@ class MVave_SMC_STEPSEQ(ControlSurface):
         self._pinned = pinned
         if on_screen and not self._clip_alive():
             self._rebind()
+        elif on_screen and changed:
+            # The pattern stays put; say so if Live now shows another clip,
+            # so the pads and the screen disagreeing is not a surprise.
+            try:
+                selected = self.song().view.detail_clip
+            except Exception:
+                selected = None
+            if selected is not None and selected is not self._clip:
+                self._message('Steps: still on %s (select a clip to switch)'
+                              % _clip_label(self._clip))
 
     @_guarded('velocity setting')
-    def set_velocity_setting(self, setting):
+    def set_velocity_setting(self, setting, quiet=False):
         """Called by MVave_SMC_KNOBS when the controller's VELOCITY setting
-        changes, 0-3 for Shift + pad 9-12 (not with the one it starts on). New
-        steps are written at its level; steps already in the clip keep theirs."""
+        changes, 0-3 for Shift + pad 9-12, and quietly (no message) with the
+        one it starts on. New steps are written at its level; steps already in
+        the clip keep theirs."""
         setting = _clamp(setting, 0, len(VELOCITY_LEVELS) - 1)
         if setting == self._velocity_setting:
             return
         self._velocity_setting = setting
         self._paint_velocity = VELOCITY_LEVELS[setting]
-        if not self._pinned:
+        if not self._pinned and not quiet:
             self._message('Steps: velocity %d (VELOCITY %d)'
                           % (self._paint_velocity, setting + 1))
 
@@ -1143,6 +1174,12 @@ class MVave_SMC_STEPSEQ(ControlSurface):
                 # Resume: paging away is a peek at one cycle, not a mode. Without
                 # this the view stays stranded until you page back or stop.
                 self._follow = FOLLOW_PLAYHEAD
+        if self._pinned:
+            # Another preset is up: its pads, not these. Painting each step
+            # would only add LED writes the device does not show (HARDWARE.md
+            # 3.5); refresh_state repaints everything on the way back.
+            return
+        if step is not None:
             if (self._follow and self._worth_following(step)
                     and self._scroll_to(step)):
                 self._render()  # the window moved, so the whole grid is stale
@@ -1347,11 +1384,8 @@ class MVave_SMC_STEPSEQ(ControlSurface):
 
         Play is lit while the bound clip plays or is queued to, since that is
         what pressing it toggles; with no launchable clip it shows the
-        transport instead. The clip's playing-status listener and every button
-        press repaint this, so the clip case is always current. The transport
-        case has no song listener -- one more attach/detach lifecycle against
-        an API this file cannot test against -- so starting the transport from
-        the mouse leaves the LED stale until the next press or selection change.
+        transport instead. The clip's playing-status listener, the song's
+        is_playing listener and every button press repaint this.
         """
         if not BUTTON_LEDS:
             return

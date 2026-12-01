@@ -645,13 +645,13 @@ transmits nothing, but it is byte 22 of the state reply that `MVave_SMC_KNOBS`
 already polls for the preset ([HARDWARE.md](HARDWARE.md) 3.6 and 6.2). Each
 change goes to `set_velocity_setting()`, which sets the paint velocity from
 `VELOCITY_LEVELS` (40, 70, 100, 127 for VELOCITY 1–4) and shows it in the
-status bar while preset 2 is up. From the first change on, the setting wins
-over the strike. Steps already written keep their velocity.
+status bar while preset 2 is up. The setting wins over the strike. Steps
+already written keep their velocity.
 
-- **It starts at VELOCITY 4 (127).** The setting the controller reports when
-  Live starts is not passed on, because the controller remembers whatever it
-  was left on. `PAINT_VELOCITY` is VELOCITY 4's level, so the sequencer starts
-  where it always did.
+- **It starts on the controller's setting.** The setting the controller
+  reports when Live starts is passed on too, without a status-bar message.
+  Until it arrives (or with no knobs script) the sequencer paints at
+  `PAINT_VELOCITY`, VELOCITY 4's 127.
 - **It needs `MVave_SMC_KNOBS`, with its Output set.** The setting arrives in
   the reply to the knobs script's state read. Without the output there is no
   read, and a change arrives only if the controller sends its status
