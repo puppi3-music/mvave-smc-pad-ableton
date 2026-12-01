@@ -49,6 +49,7 @@ else.
 | Change the scripts, or port them to another controller | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | Measure a controller yourself | [docs/PROBE.md](docs/PROBE.md) |
 | Read how the device was reverse-engineered, and what went wrong | [docs/FINDINGS.md](docs/FINDINGS.md) |
+| Report a bug, or contribute a fix or finding | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
 
@@ -218,6 +219,10 @@ launcher and sequencer sources in `reference/`.
 │   ├── PROBE.md            the measurement tool, mode by mode
 │   └── FINDINGS.md         how the device was reverse-engineered, and what went wrong
 ├── LICENSES/             AGPL and CC BY-SA texts for the fork's own files (see Licence)
+├── LICENSE.md            which licence covers which files
+├── CONTRIBUTING.md       how to report bugs and send changes
+├── CODE_OF_CONDUCT.md
+├── .github/              issue forms and the pull request template
 ├── presets/              what to load into the controller (see WHICH-PRESET.txt)
 │   ├── preset1-launcher-mixer.spc
 │   ├── preset2-sequencer-drums.spc
@@ -303,6 +308,12 @@ These scripts take over that Control Surface slot instead. The firmware still
 sends pad notes and still lights pads from incoming MIDI; nothing requires Live
 to interpret those notes as mute and solo. It is fully reversible: put
 `Mackie Control` back in the slot and you are where you started.
+
+## Contributing
+
+Bug reports, hardware findings and pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas go in
+[Discussions](https://github.com/puppi3-music/mvave-smc-pad-ableton/discussions).
 
 ## Attribution
 

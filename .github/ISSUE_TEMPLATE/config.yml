@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: User guide
+    url: https://puppi3-music.github.io/mvave-smc-pad-ableton/smc-pad-guide.html
+    about: Example sessions, every control, and quick fixes.
+  - name: Questions and ideas
+    url: https://github.com/puppi3-music/mvave-smc-pad-ableton/discussions
+    about: Ask how to do something, or share a setup.

@@ -1,0 +1,41 @@
+name: Bug report
+description: Something on the SMC-PAD or in Live does not do what the guide says
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Controller preset
+      options:
+        - "1: clip launcher / mixer"
+        - "2: step sequencer / drums"
+        - "3: scale keyboard"
+        - "4: chord keyboard"
+        - Not preset-specific / not sure
+    validations:
+      required: true
+  - type: input
+    id: live
+    attributes:
+      label: Live version and OS
+      placeholder: e.g. Live 12.4.6, macOS 15
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Script revision
+      description: The SCRIPT_REVISION value in MVave_SMC_PAD/MIDI_Map.py, or the commit or download date you installed.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log.txt lines
+      description: The lines mentioning MVave or SMC, especially any traceback. docs/INSTALL.md says where Log.txt is.
+      render: text
