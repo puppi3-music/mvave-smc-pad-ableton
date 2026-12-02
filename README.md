@@ -1,5 +1,11 @@
 # M-Vave SMC-PAD for Ableton Live
 
+> [!IMPORTANT]
+> **This repository is archived and no longer maintained.** It has been
+> replaced by **[puppi3-music/smc-pad-live](https://github.com/puppi3-music/smc-pad-live)**,
+> a full rewrite of these scripts.
+> Please use that repository for downloads, issues and pull requests.
+
 Ableton Live Remote Scripts that give an **M-Vave SMC-PAD** four jobs, one per
 preset on the controller:
 
